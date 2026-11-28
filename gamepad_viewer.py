@@ -23,7 +23,13 @@ class XState(ctypes.Structure):
                 ("rx", ctypes.c_short), ("ry", ctypes.c_short)]
 
 
-_get_state = ctypes.WinDLL("xinput1_4")[100]  # XInputGetStateEx: like XInputGetState, plus Home
+_xinput = ctypes.WinDLL("xinput1_4")
+try:
+    _get_state = _xinput[100]  # undocumented XInputGetStateEx: like XInputGetState, plus Home
+    HOME_SUPPORTED = True
+except AttributeError:  # removed in some future Windows: keep working, just without Home
+    _get_state = _xinput.XInputGetState
+    HOME_SUPPORTED = False
 
 
 def read_pad(slot):
@@ -31,7 +37,7 @@ def read_pad(slot):
     return s if _get_state(slot, ctypes.byref(s)) == 0 else None
 
 
-_battery_info = ctypes.WinDLL("xinput1_4").XInputGetBatteryInformation
+_battery_info = _xinput.XInputGetBatteryInformation
 BATTERY_TYPES = {0: "disconnected", 1: "wired", 2: "alkaline", 3: "NiMH", 0xFF: "unknown"}
 BATTERY_LEVELS = ["empty", "low", "medium", "full"]
 
@@ -158,7 +164,7 @@ class PadCanvas(tk.Canvas):
 
 
 class App(tk.Tk):
-    POLL_MS, MAX_LOG_LINES = 15, 2000
+    POLL_MS, SCAN_EVERY, MAX_LOG_LINES = 15, 66, 2000  # scan for plugged/unplugged pads ~1x/s
     INFO_FIELDS = ("Model (reported)", "Windows name", "Vendor : Product", "USB revision",
                    "Firmware version", "Serial number", "Connection", "XInput slot", "USB port",
                    "Driver", "Driver date", "Note")
@@ -169,6 +175,7 @@ class App(tk.Tk):
         self.configure(bg="#14161a")
         self.protocol("WM_DELETE_WINDOW", self.destroy)
         self.slot, self.last_line = None, None
+        self.known_slots, self.ticks = [], 0
         # one new log file per run, appended to (line-buffered so nothing is lost on a crash)
         log_dir = Path(__file__).parent / "logs"
         log_dir.mkdir(exist_ok=True)
@@ -212,6 +219,8 @@ class App(tk.Tk):
         self.log.pack(side="left", fill="both", expand=True)
 
         self.write(f"Logging to {self.log_path}")
+        if not HOME_SUPPORTED:
+            self.write("Note: this Windows lacks XInputGetStateEx - the Home button can't be shown")
         self.refresh()
         self.after(self.POLL_MS, self.poll)
 
@@ -220,13 +229,13 @@ class App(tk.Tk):
         super().destroy()
 
     def refresh(self):
-        slots = [i for i in range(4) if read_pad(i)]
+        slots = self.known_slots = [i for i in range(4) if read_pad(i)]
         self.choice["values"] = [f"XInput slot {i}" for i in slots] or ["No gamepad found"]
         if self.slot not in slots:
             self.slot = slots[0] if slots else None
         self.choice.current(slots.index(self.slot) if self.slot is not None else 0)
         self.write(f"Found {len(slots)} gamepad(s): {slots}" if slots else
-                   "No XInput gamepad found - connect one and press Refresh")
+                   "No XInput gamepad found - waiting for one to be connected")
         self.last_line = None
         for var in self.info_vars.values():
             var.set("…")
@@ -272,6 +281,12 @@ class App(tk.Tk):
         if self.hw_result is not None:
             result, self.hw_result = self.hw_result, None
             self.show_hardware(result)
+        self.ticks += 1
+        if self.ticks % self.SCAN_EVERY == 0:
+            slots = [i for i in range(4) if read_pad(i)]
+            if slots != self.known_slots:
+                self.write(f"Gamepads changed: {self.known_slots} -> {slots}")
+                self.refresh()
         if self.slot is not None:
             s = read_pad(self.slot)
             if s is None:
