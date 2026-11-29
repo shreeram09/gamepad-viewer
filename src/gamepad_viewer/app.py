@@ -50,8 +50,16 @@ class App(tk.Tk):
             tk.Label(info, textvariable=self.info_vars[field], bg="#1b1e24", fg="#c9d1d9", wraplength=170,
                      justify="left", font=(fonts.ui, 8)).grid(row=row, column=1, sticky="nw")
 
-        self.pad = PadCanvas(middle, fonts)
-        self.pad.pack(side="left")
+        views = tk.Frame(middle, bg="#14161a")
+        views.pack(side="left")
+        self.pad_views = []
+        for view in ("front", "top", "rear"):
+            pad_view = PadCanvas(views, fonts, view=view)
+            if view == "front":
+                pad_view.grid(row=0, column=0, rowspan=2)
+            else:
+                pad_view.grid(row=0 if view == "top" else 1, column=1)
+            self.pad_views.append(pad_view)
 
         frame = ttk.Frame(self, padding=(6, 0, 6, 6))
         frame.pack(fill="both", expand=True)
@@ -98,7 +106,8 @@ class App(tk.Tk):
 
     def select(self, pad):
         self.current, self.last_line = pad, None
-        self.pad.update_state(PadState())  # clear highlights from the previous pad
+        for view in self.pad_views:
+            view.update_state(PadState())  # clear highlights from the previous pad
         details = pad.info() if pad else {"Note": "No gamepad connected"}
         if pad and not pad.ctrl:
             details["Note"] = (details["Note"] + " Unknown layout: the picture can't follow this pad; "
@@ -120,7 +129,8 @@ class App(tk.Tk):
         if self.current:
             s = self.current.read()
             if s:
-                self.pad.update_state(s)
+                for view in self.pad_views:
+                    view.update_state(s)
                 line = format_button_line(s)
             else:
                 line = self.current.read_raw()

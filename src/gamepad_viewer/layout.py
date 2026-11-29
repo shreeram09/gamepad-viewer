@@ -1,12 +1,12 @@
-"""Gamepad picture drawn on a Tk canvas, plus the log-line formatter."""
+"""Image-backed controller views and the log-line formatter."""
+from pathlib import Path
 import tkinter as tk
 
 BUTTONS = {0x1: "UP", 0x2: "DOWN", 0x4: "LEFT", 0x8: "RIGHT", 0x10: "START",
            0x20: "BACK", 0x40: "LS", 0x80: "RS", 0x100: "LB", 0x200: "RB",
            0x400: "HOME", 0x1000: "A", 0x2000: "B", 0x4000: "X", 0x8000: "Y"}
 
-IDLE, HOT, BODY, OUTLINE, DISABLED = "#3a3f4b", "#ffb300", "#20232a", "#8a93a6", "#2b2e35"
-ABXY_COLORS = {"A": "#3fb950", "B": "#f85149", "X": "#58a6ff", "Y": "#e3b341"}
+HOT, DISABLED = "#ffb300", "#8a93a6"
 
 
 def format_button_line(s):
@@ -15,78 +15,86 @@ def format_button_line(s):
 
 
 class PadCanvas(tk.Canvas):
-    """Controller layout (front view + shoulders) drawn on a canvas."""
-    STICK_R, KNOB_R, TRAVEL = 36, 15, 20
+    """Fixed Controller artwork with overlays for OS-reported inputs."""
+    KNOB_R, TRAVEL = 13, 13
 
-    def __init__(self, master, fonts):
-        super().__init__(master, width=640, height=380, bg="#14161a", highlightthickness=0)
+    def __init__(self, master, fonts, view="front"):
+        if view not in ("front", "top", "rear"):
+            raise ValueError(f"Unknown controller view: {view}")
+        super().__init__(master, bg="white", highlightthickness=0)
         self.ui_font = fonts.ui
-        self.items, self.idle = {}, {}
-        body = [150, 80, 490, 80, 560, 115, 605, 300, 565, 370, 480, 350, 420, 305,
-                220, 305, 160, 350, 75, 370, 35, 300, 80, 115]
-        self.create_polygon(body, smooth=True, fill=BODY, outline=OUTLINE, width=2)
-        # shoulders: triggers (with fill bar) above bumpers
-        for side, x in (("L", 110), ("R", 410)):
-            self._rect(side + "T", x, 10, x + 120, 34, text=side + "T")
-            self.items[side + "T_bar"] = self.create_rectangle(x, 30, x, 34, fill=HOT, width=0)
-            self._rect(side + "B", x, 42, x + 120, 64, text=side + "B")
-        # sticks
-        self._stick("L", 190, 160)
-        self._stick("R", 400, 255)
-        # D-pad
-        cx, cy, s = 245, 255, 20
-        for name, dx, dy in (("UP", 0, -1), ("DOWN", 0, 1), ("LEFT", -1, 0), ("RIGHT", 1, 0)):
-            x, y = cx + dx * s, cy + dy * s
-            self._rect(name, x - s / 2, y - s / 2, x + s / 2, y + s / 2)
-        self.create_rectangle(cx - s / 2, cy - s / 2, cx + s / 2, cy + s / 2, fill=IDLE, width=0)
-        # face buttons
-        cx, cy, o, r = 475, 160, 32, 15
-        for name, dx, dy in (("Y", 0, -1), ("A", 0, 1), ("X", -1, 0), ("B", 1, 0)):
-            x, y = cx + dx * o, cy + dy * o
-            self._oval(name, x, y, r, text=name, text_fill=ABXY_COLORS[name])
-        # centre buttons (Turbo/Vib are handled inside the pad and never reach the PC)
-        self._oval("HOME", 320, 125, 13, text="⌂")
-        self._rect("BACK", 262, 162, 292, 176, text="Back", font=6)
-        self._rect("START", 348, 162, 378, 176, text="Select", font=6)
-        self._rect("TURBO", 268, 112, 296, 124, text="Turbo", font=6, fill=DISABLED)
-        self._rect("VIB", 344, 112, 372, 124, text="Vib", font=6, fill=DISABLED)
-        self.create_text(320, 345, text="Turbo / Vib / ML / MR are not reported to the OS "
-                         "(ML/MR show as their mapped button)", fill="#6b7280", font=(self.ui_font, 8))
+        self.items, self.stick_centres, self.trigger_bars = {}, {}, {}
+        self.image = tk.PhotoImage(master=self, file=Path(__file__).with_name("images") / f"{view}.png")
+        self.configure(width=self.image.width(), height=self.image.height())
+        if view == "front":
+            self._front_view()
+        elif view == "top":
+            self._top_view()
+        else:
+            self._rear_view()
+        self.background = self.create_image(0, 0, image=self.image, anchor="nw")
+        self.tag_lower(self.background)
 
-    def _rect(self, name, x1, y1, x2, y2, text="", font=8, fill=IDLE):
-        self.items[name] = self.create_rectangle(x1, y1, x2, y2, fill=fill, outline=OUTLINE)
-        self.idle[name] = fill
-        if text:
-            self.create_text((x1 + x2) / 2, (y1 + y2) / 2, text=text, fill="white",
-                             font=(self.ui_font, font, "bold"))
+    def _front_view(self):
+        self._stick("L", 218, 149)
+        self._stick("R", 386, 217)
+        for name, x, y in (("Y", 437, 126), ("A", 437, 181), ("X", 410, 154), ("B", 465, 154)):
+            self.items[name] = self.create_oval(x - 12, y - 12, x + 12, y + 12,
+                                                fill=HOT, stipple="gray50", outline="", state="hidden")
+            self.create_text(x, y, text=name, font=(self.ui_font, 9, "bold"))
+        for name, box in (("UP", (259, 189, 278, 206)), ("DOWN", (259, 226, 278, 243)),
+                          ("LEFT", (241, 207, 258, 225)), ("RIGHT", (279, 207, 296, 225)),
+                          ("HOME", (318, 108, 335, 124)), ("BACK", (286, 141, 303, 151)),
+                          ("START", (349, 141, 367, 151))):
+            self._region(name, box)
+        self.create_text(320, 385, text="Front - Turbo/Vib are not separate OS inputs",
+                         fill="#555555", font=(self.ui_font, 8))
 
-    def _oval(self, name, x, y, r, text="", text_fill="white"):
-        self.items[name] = self.create_oval(x - r, y - r, x + r, y + r, fill=IDLE, outline=OUTLINE)
-        self.idle[name] = IDLE
-        if text:
-            self.create_text(x, y, text=text, fill=text_fill, font=(self.ui_font, 10, "bold"))
+    def _top_view(self):
+        # Viewed from the rear: right shoulders appear on the left.
+        for side, x in (("R", 113), ("L", 306)):
+            self._region(side + "B", (x, 61, x + 62, 82))
+            self._region(side + "T", (x, 99, x + 62, 132))
+            self.items[side + "T_bar"] = self.create_rectangle(x, 137, x, 141, fill=HOT, width=0)
+            self.trigger_bars[side] = (x, 137, 62)
+        self.create_text(240, 185, text="Top", fill="#555555", font=(self.ui_font, 9))
+
+    def _rear_view(self):
+        for name, box in (("MR", (166, 137, 202, 157)), ("ML", (282, 137, 318, 157))):
+            self.items[name] = self.create_rectangle(*box, fill=DISABLED, stipple="gray25", outline="")
+        self.create_text(240, 267, text="Rear - ML/MR: mapped inputs only",
+                         fill="#555555", font=(self.ui_font, 8))
+
+    def _region(self, name, box):
+        self.items[name] = self.create_rectangle(*box, fill=HOT, stipple="gray50",
+                                                  outline="", state="hidden")
 
     def _stick(self, side, x, y):
-        R, k = self.STICK_R, self.KNOB_R
-        self.create_oval(x - R, y - R, x + R, y + R, fill="#16181d", outline=OUTLINE, width=2)
-        name = side + "S"
-        self.items[name] = self.create_oval(x - k, y - k, x + k, y + k, fill=IDLE, outline="white")
-        self.idle[name] = IDLE
-        self.items[name + "_c"] = (x, y)
+        name, k = side + "S", self.KNOB_R
+        self.items[name] = self.create_oval(x - k, y - k, x + k, y + k,
+                                            fill=HOT, outline="", state="hidden")
+        self.stick_centres[side] = (x, y)
+        self.items[name + "_position"] = self.create_oval(x - 3, y - 3, x + 3, y + 3,
+                                                          fill="#0078d4", outline="")
 
     def update_state(self, s):
         pressed = {n for bit, n in BUTTONS.items() if s.btn & bit}
         for name, item in self.items.items():
-            if name in self.idle:
-                self.itemconfigure(item, fill=HOT if name in pressed else self.idle[name])
+            if name in BUTTONS.values():
+                self.itemconfigure(item, state="normal" if name in pressed else "hidden")
         for side, vx, vy in (("L", s.lx, s.ly), ("R", s.rx, s.ry)):
-            x, y = self.items[side + "S_c"]
+            if side not in self.stick_centres:
+                continue
+            x, y = self.stick_centres[side]
             x += vx / 32768 * self.TRAVEL
             y -= vy / 32768 * self.TRAVEL
-            k = self.KNOB_R
-            self.coords(self.items[side + "S"], x - k, y - k, x + k, y + k)
-        for side, v in (("L", s.lt), ("R", s.rt)):
-            x0 = 110 if side == "L" else 410
-            self.coords(self.items[side + "T_bar"], x0, 30, x0 + 120 * v / 255, 34)
-            if v:
-                self.itemconfigure(self.items[side + "T"], fill=HOT)
+            for suffix, radius in (("", self.KNOB_R), ("_position", 3)):
+                self.coords(self.items[side + "S" + suffix],
+                            x - radius, y - radius, x + radius, y + radius)
+        for side, value in (("L", s.lt), ("R", s.rt)):
+            if side not in self.trigger_bars:
+                continue
+            x, y, width = self.trigger_bars[side]
+            self.coords(self.items[side + "T_bar"],
+                        x, y, x + width * value / 255, y + 4)
+            self.itemconfigure(self.items[side + "T"], state="normal" if value else "hidden")

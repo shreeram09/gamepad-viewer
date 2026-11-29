@@ -76,3 +76,55 @@ def test_empty_log_dir_falls_back_not_cwd(tmp_path):
     _result(proc)
     assert list(cwd.iterdir()) == []
     assert len(list(env_dir.glob("gamepad_v2_*.txt"))) == 1
+
+
+def test_controller_views_follow_input_and_reset(tmp_path):
+    proc = _run("""
+        import json, math, os, sys
+        os.environ["SDL_VIDEODRIVER"] = "dummy"
+        os.environ["SDL_AUDIODRIVER"] = "dummy"
+        from gamepad_viewer.app import App
+        from gamepad_viewer.backend import PadState
+        from gamepad_viewer.layout import DISABLED
+
+        app = App(log_dir=sys.argv[1])
+        app.update()
+        front, top, rear = app.pad_views
+        assert all(view.winfo_ismapped() for view in app.pad_views)
+        assert all(view.type(view.background) == "image" for view in app.pad_views)
+        assert front.image.width() == front.winfo_width()
+        assert top.image.width() == top.winfo_width()
+        assert rear.image.height() == rear.winfo_height()
+        assert front.winfo_rootx() < top.winfo_rootx()
+        assert top.winfo_rooty() < rear.winfo_rooty()
+        app.withdraw()
+        state = PadState(btn=0x100 | 0x200 | 0x1000, lt=128, rt=255)
+        class FakePad:
+            def read(self):
+                return state
+        app.current = FakePad()
+        app.poll()
+        assert front.itemcget(front.items["A"], "state") == "normal"
+        assert front.itemcget(front.items["B"], "state") == "hidden"
+        for side in ("L", "R"):
+            assert top.itemcget(top.items[side + "B"], "state") == "normal"
+            assert top.itemcget(top.items[side + "T"], "state") == "normal"
+        assert math.isclose(top.coords(top.items["RT_bar"])[2] - top.coords(top.items["RT_bar"])[0],
+                            62)
+        assert math.isclose(top.coords(top.items["LT_bar"])[2] - top.coords(top.items["LT_bar"])[0],
+                            62 * 128 / 255)
+        assert rear.itemcget(rear.items["ML"], "fill") == DISABLED
+        state = PadState(btn=0x2000)
+        app.poll()
+        assert front.itemcget(front.items["B"], "state") == "normal"
+        assert front.itemcget(front.items["A"], "state") == "hidden"
+        assert rear.itemcget(rear.items["MR"], "fill") == DISABLED
+        app.select(None)
+        assert front.itemcget(front.items["B"], "state") == "hidden"
+        assert top.itemcget(top.items["LB"], "state") == "hidden"
+        assert top.itemcget(top.items["LT"], "state") == "hidden"
+        assert top.coords(top.items["LT_bar"])[0] == top.coords(top.items["LT_bar"])[2]
+        app.destroy()
+        print("RESULT" + json.dumps({"ok": True}))
+    """, str(tmp_path))
+    assert _result(proc)["ok"]

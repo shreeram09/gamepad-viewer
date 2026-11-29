@@ -8,7 +8,7 @@ Works with any controller SDL knows: Xbox/XInput, DirectInput, PlayStation, Swit
 
 - Lists every connected gamepad and hot-plugs as pads come and go.
 - Hardware details panel: name, layout, connection type, vendor/product IDs, device version, input counts, power level, SDL GUID.
-- Live controller layout: pressed buttons highlight, sticks move, trigger bars fill.
+- Image-backed controller layout with front, top and rear views: pressed buttons highlight, stick markers move, trigger bars fill.
 - Activity log with one line per input change.
 - One new log file per run, appended line by line, so nothing is lost on a crash.
 - Pads SDL does not map are still logged as raw axis, button and hat values.
@@ -50,7 +50,7 @@ Command-line options:
 
 1. **Gamepad dropdown** selects the pad to watch. The list updates when a pad is connected or removed.
 2. **Hardware details** shows what the OS and SDL report for the selected pad. Fields the hardware does not expose show as "not exposed" or "not reported".
-3. **Controller layout** mirrors the pad. Pressed buttons highlight, the stick knobs move with the stick, and the trigger bars fill with pressure.
+3. **Controller layout** shows cropped controller images with the original control labels: the front beside stacked top and rear views, all visible together. Other models may look different. Button overlays appear only while pressed, blue stick markers move with the sticks, and trigger bars fill with pressure. Shoulders and triggers highlight on the top view, seen from the rear. ML/MR remain grey because they report their mapped face buttons (normally B/A); the viewer cannot distinguish them from physical face-button presses. Trigger-lock and mode-switch states are unavailable. SDL's normalized button labels are used, regardless of the controller's connection mode.
 4. **Activity log** shows one line per input change:
 
    ```text
